@@ -1,0 +1,24 @@
+# LogLens
+
+Una CLI sin dependencias que convierte logs de aplicaciones en formato JSON Lines en un informe Markdown. Funciona sin conexión y no incluye los mensajes de los eventos en el informe.
+
+## Uso
+
+Requiere Python 3.10 o posterior. Ejecuta los comandos desde la carpeta del proyecto:
+
+```bash
+python3 loglens.py examples/application.jsonl
+python3 loglens.py examples/application.jsonl -o resumen.md
+cat examples/application.jsonl | python3 loglens.py - --strict
+python3 -m unittest discover -s tests -v
+```
+
+Cada línea no vacía debe ser un objeto JSON UTF-8. Los campos opcionales son `level` y `service`; se ignora el resto. Los niveles no distinguen mayúsculas y minúsculas; `WARN` se cuenta como `WARNING`, y `FATAL` como `CRITICAL`. Los niveles desconocidos o ausentes cuentan como `UNKNOWN`. Los servicios ausentes, vacíos o no textuales se agrupan como `(unspecified)`.
+
+El informe contiene recuentos por nivel y servicio, incluidos errores y eventos críticos. Las líneas vacías se cuentan por separado; las líneas con un JSON incompleto o que no sea un objeto se consideran inválidas. Los nombres de servicio se incluyen en el informe: si contienen datos privados, anonimízalos antes de compartir el resultado.
+
+Códigos de salida: `0` si se genera el informe; `1` si se genera el informe con `--strict` y hay líneas inválidas; `2` ante un error de argumentos, de lectura, de codificación o de escritura. Si ya existe el archivo indicado con `-o`, se sobrescribe (excepto si es el archivo de entrada).
+
+## Próximos pasos
+
+Consulta [ISSUES.md](ISSUES.md) para el plan de trabajo. Estos borradores aún no son issues de GitHub.

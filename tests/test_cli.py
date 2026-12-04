@@ -1,0 +1,85 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "loglens.py"
+
+
+class LogLensCliTests(unittest.TestCase):
+    def run_cli(self, *args, data=None):
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", str(CLI), *map(str, args)],
+            input=data,
+            text=True,
+            encoding="utf-8",
+            capture_output=True,
+            check=False,
+        )
+
+    def test_sample_file_report(self):
+        result = self.run_cli(ROOT / "examples" / "application.jsonl")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("- Valid records: 5", result.stdout)
+        self.assertIn("| WARNING | 1 |", result.stdout)
+        self.assertIn("| CRITICAL | 1 |", result.stdout)
+        self.assertIn("| web | 3 | 1 |", result.stdout)
+        self.assertIn("| worker | 2 | 1 |", result.stdout)
+        self.assertNotIn("Synthetic retry scheduled", result.stdout)
+
+    def test_stdin_malformed_lines_and_unknown_fields(self):
+        data = '\nnot JSON\n[]\n{"level":null}\n{"level":"mystery","service":"api"}\n'
+        loose = self.run_cli("-", data=data)
+        strict = self.run_cli("-", "--strict", data=data)
+        self.assertEqual(loose.returncode, 0)
+        self.assertEqual(strict.returncode, 1)
+        self.assertEqual(strict.stdout, loose.stdout)
+        self.assertIn("- Invalid records: 2", loose.stdout)
+        self.assertIn("- Blank lines: 1", loose.stdout)
+        self.assertIn("| UNKNOWN | 2 |", loose.stdout)
+        self.assertIn("| (unspecified) | 1 | 0 |", loose.stdout)
+
+    def test_create_file_and_escape_service(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "summary.md"
+            result = self.run_cli("-", "-o", destination, data='{"service":"a|b <img>"}\n')
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn(r"| a\|b &lt;img&gt; |", destination.read_text(encoding="utf-8"))
+
+    def test_same_file_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "events.jsonl"
+            original = b'{"service":"web"}\n'
+            source.write_bytes(original)
+            alias = Path(tmp) / "alias"
+            os.link(source, alias)
+            for path in (source, alias):
+                result = self.run_cli(source, "-o", path)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("different files", result.stderr)
+                self.assertEqual(source.read_bytes(), original)
+
+    def test_empty_input_and_missing_file(self):
+        empty = self.run_cli("-", data="")
+        self.assertEqual(empty.returncode, 0)
+        self.assertIn("| (no records) | 0 | 0 |", empty.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = self.run_cli(Path(tmp) / "missing.jsonl")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("loglens:", missing.stderr)
+
+    def test_strict_json_and_non_scalar_label(self):
+        data = '{"not-json":NaN}\n{"service":"a\\ud800b"}\n'
+        result = self.run_cli("-", "--strict", data=data)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("- Invalid records: 1", result.stdout)
+        self.assertIn("| a?b | 1 | 0 |", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
