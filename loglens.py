@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import html
 import json
 from pathlib import Path
@@ -25,6 +26,9 @@ class Summary:
     blank: int = 0
     excluded: int = 0
     minimum: str | None = None
+    timeline_enabled: bool = False
+    timeline: Counter[str] = field(default_factory=Counter)
+    undated_failures: int = 0
     levels: Counter[str] = field(default_factory=Counter)
     services: Counter[str] = field(default_factory=Counter)
     failures: Counter[str] = field(default_factory=Counter)
@@ -38,8 +42,23 @@ def parse_minimum(value: str) -> str:
     return level
 
 
-def summarize(lines: Iterable[str], minimum: str | None = None) -> Summary:
-    report = Summary(minimum=minimum)
+def utc_hour(timestamp: object) -> str | None:
+    if not isinstance(timestamp, str) or not re.match(r"^\d{4}-\d{2}-\d{2}[Tt ]", timestamp):
+        return None
+    if timestamp.endswith("Z"):
+        timestamp = timestamp[:-1] + "+00:00"
+    try:
+        instant = datetime.fromisoformat(timestamp)
+        if instant.utcoffset() is None:
+            return None
+        hour = instant.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        return hour.isoformat(timespec="minutes").removesuffix("+00:00") + "Z"
+    except (ValueError, OverflowError):
+        return None
+
+
+def summarize(lines: Iterable[str], minimum: str | None = None, timeline: bool = False) -> Summary:
+    report = Summary(minimum=minimum, timeline_enabled=timeline)
     for line in lines:
         if not line.strip():
             report.blank += 1
@@ -68,6 +87,12 @@ def summarize(lines: Iterable[str], minimum: str | None = None) -> Summary:
         report.services[service] += 1
         if level in {"ERROR", "CRITICAL"}:
             report.failures[service] += 1
+            if timeline:
+                hour = utc_hour(event.get("timestamp"))
+                if hour is None:
+                    report.undated_failures += 1
+                else:
+                    report.timeline[hour] += 1
     return report
 
 
@@ -114,6 +139,13 @@ def render(report: Summary) -> str:
     )
     if not ordered:
         rows.append("| (no records) | 0 | 0 |")
+    if report.timeline_enabled:
+        rows.extend(["", "## Failures by UTC hour", "", "| UTC hour | Errors and critical events |",
+                     "| --- | ---: |"])
+        rows.extend(f"| {hour} | {report.timeline[hour]} |" for hour in sorted(report.timeline))
+        if not report.timeline:
+            rows.append("| (no dated failures) | 0 |")
+        rows.append(f"| (missing or invalid timestamp) | {report.undated_failures} |")
     return "\n".join(rows) + "\n"
 
 
@@ -124,10 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict", action="store_true", help="write a report but exit 1 if any lines are invalid")
     parser.add_argument("--min-level", type=parse_minimum, metavar="LEVEL",
                         help="include only known levels at or above LEVEL")
+    parser.add_argument("--timeline", action="store_true", help="group included errors and critical events by UTC hour")
     args = parser.parse_args(argv)
     try:
         if args.input == "-":
-            report = summarize(sys.stdin, minimum=args.min_level)
+            report = summarize(sys.stdin, minimum=args.min_level, timeline=args.timeline)
         else:
             source = Path(args.input)
             if args.output is not None and (
@@ -136,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 parser.error("input and output must be different files")
             with source.open(encoding="utf-8-sig") as file:
-                report = summarize(file, minimum=args.min_level)
+                report = summarize(file, minimum=args.min_level, timeline=args.timeline)
         markdown = render(report)
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
