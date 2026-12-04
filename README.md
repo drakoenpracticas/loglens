@@ -25,6 +25,8 @@ La opción `--timeline` agrupa los errores y críticos incluidos por hora UTC. U
 
 Códigos de salida: `0` si se genera el informe; `1` si se genera el informe con `--strict` y hay líneas inválidas; `2` ante un error de argumentos, de lectura, de codificación o de escritura. Si ya existe el archivo indicado con `-o`, se sobrescribe (excepto si es el archivo de entrada).
 
-## Próximos pasos
+## Ejemplo rápido
 
-Consulta [ISSUES.md](ISSUES.md) para el plan de trabajo. Estos borradores aún no son issues de GitHub.
+El [informe de ejemplo](examples/summary.md) se generó con datos ficticios. El filtro conserva tres eventos: un aviso, un error y un crítico. Los dos fallos coinciden en la misma hora UTC, aunque el fichero usa zonas horarias diferentes.
+
+Para seguir la evolución, consulta [ISSUES.md](ISSUES.md).
