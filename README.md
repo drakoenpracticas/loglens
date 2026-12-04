@@ -9,11 +9,14 @@ Requiere Python 3.10 o posterior. Ejecuta los comandos desde la carpeta del proy
 ```bash
 python3 loglens.py examples/application.jsonl
 python3 loglens.py examples/application.jsonl -o resumen.md
+python3 loglens.py examples/application.jsonl --min-level WARNING
 cat examples/application.jsonl | python3 loglens.py - --strict
 python3 -m unittest discover -s tests -v
 ```
 
 Cada línea no vacía debe ser un objeto JSON UTF-8. Los campos opcionales son `level` y `service`; se ignora el resto. Los niveles no distinguen mayúsculas y minúsculas; `WARN` se cuenta como `WARNING`, y `FATAL` como `CRITICAL`. Los niveles desconocidos o ausentes cuentan como `UNKNOWN`. Los servicios ausentes, vacíos o no textuales se agrupan como `(unspecified)`.
+
+Con `--min-level WARNING`, solo entran en las tablas los avisos, errores y críticos. Los niveles desconocidos también quedan fuera al aplicar un filtro. El total de líneas válidas no cambia: el informe muestra cuántas se filtraron.
 
 El informe contiene recuentos por nivel y servicio, incluidos errores y eventos críticos. Las líneas vacías se cuentan por separado; las líneas con un JSON incompleto o que no sea un objeto se consideran inválidas. Los nombres de servicio se incluyen en el informe: si contienen datos privados, anonimízalos antes de compartir el resultado.
 

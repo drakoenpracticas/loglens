@@ -14,6 +14,7 @@ from typing import Iterable
 
 
 LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "UNKNOWN")
+SEVERITY = {level: i for i, level in enumerate(LEVELS[:-1])}
 ALIASES = {"WARN": "WARNING", "FATAL": "CRITICAL"}
 
 
@@ -22,13 +23,23 @@ class Summary:
     valid: int = 0
     invalid: int = 0
     blank: int = 0
+    excluded: int = 0
+    minimum: str | None = None
     levels: Counter[str] = field(default_factory=Counter)
     services: Counter[str] = field(default_factory=Counter)
     failures: Counter[str] = field(default_factory=Counter)
 
 
-def summarize(lines: Iterable[str]) -> Summary:
-    report = Summary()
+def parse_minimum(value: str) -> str:
+    level = value.strip().upper()
+    level = ALIASES.get(level, level)
+    if level not in SEVERITY:
+        raise argparse.ArgumentTypeError("choose a severity from TRACE to CRITICAL")
+    return level
+
+
+def summarize(lines: Iterable[str], minimum: str | None = None) -> Summary:
+    report = Summary(minimum=minimum)
     for line in lines:
         if not line.strip():
             report.blank += 1
@@ -47,6 +58,9 @@ def summarize(lines: Iterable[str]) -> Summary:
         level = ALIASES.get(level, level)
         if level not in LEVELS:
             level = "UNKNOWN"
+        if minimum is not None and SEVERITY.get(level, -1) < SEVERITY[minimum]:
+            report.excluded += 1
+            continue
         service = event.get("service")
         service = service.strip() if isinstance(service, str) else ""
         service = service or "(unspecified)"
@@ -81,7 +95,14 @@ def render(report: Summary) -> str:
         "| Level | Events |",
         "| --- | ---: |",
     ]
-    rows.extend(f"| {level} | {report.levels[level]} |" for level in LEVELS)
+    shown_levels = LEVELS
+    if report.minimum is not None:
+        rows[5:5] = [
+            f"- Minimum level: {report.minimum}",
+            f"- Filtered records: {report.excluded}",
+        ]
+        shown_levels = LEVELS[SEVERITY[report.minimum]:-1]
+    rows.extend(f"| {level} | {report.levels[level]} |" for level in shown_levels)
     rows.extend([
         "", "## Services", "", "| Service | Events | Errors and critical events |",
         "| --- | ---: | ---: |",
@@ -101,10 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("input", help="UTF-8 JSONL file, or - for standard input")
     parser.add_argument("-o", "--output", type=Path, help="write the report to this file (default: stdout)")
     parser.add_argument("--strict", action="store_true", help="write a report but exit 1 if any lines are invalid")
+    parser.add_argument("--min-level", type=parse_minimum, metavar="LEVEL",
+                        help="include only known levels at or above LEVEL")
     args = parser.parse_args(argv)
     try:
         if args.input == "-":
-            report = summarize(sys.stdin)
+            report = summarize(sys.stdin, minimum=args.min_level)
         else:
             source = Path(args.input)
             if args.output is not None and (
@@ -113,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 parser.error("input and output must be different files")
             with source.open(encoding="utf-8-sig") as file:
-                report = summarize(file)
+                report = summarize(file, minimum=args.min_level)
         markdown = render(report)
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
