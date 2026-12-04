@@ -43,6 +43,26 @@ class LogLensCliTests(unittest.TestCase):
         self.assertIn("| UNKNOWN | 2 |", loose.stdout)
         self.assertIn("| (unspecified) | 1 | 0 |", loose.stdout)
 
+    def test_minimum_level_filters_tables_but_counts_all_input(self):
+        data = '\n'.join((
+            '{"level":"debug","service":"filtered"}', '{"level":"warn","service":"api"}',
+            '{"level":"fatal","service":"worker"}', '{"service":"unknown"}', 'not JSON',
+        ))
+        result = self.run_cli("-", "--min-level", "warn", "--strict", data=data)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("- Valid records: 4", result.stdout)
+        self.assertIn("- Filtered records: 2", result.stdout)
+        self.assertIn("| WARNING | 1 |", result.stdout)
+        self.assertIn("| CRITICAL | 1 |", result.stdout)
+        self.assertIn("| worker | 1 | 1 |", result.stdout)
+        for label in ("| DEBUG |", "| UNKNOWN |", "| filtered |", "| unknown |"):
+            self.assertNotIn(label, result.stdout)
+
+    def test_unknown_is_not_a_valid_filter_threshold(self):
+        result = self.run_cli("-", "--min-level", "UNKNOWN", data="")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("choose a severity", result.stderr)
+
     def test_create_file_and_escape_service(self):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "summary.md"
