@@ -63,6 +63,28 @@ class LogLensCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("choose a severity", result.stderr)
 
+    def test_timeline_normalizes_offsets_and_keeps_bad_timestamps_separate(self):
+        data = '\n'.join((
+            '{"level":"error","timestamp":"2026-12-05T00:15:00+02:00"}',
+            '{"level":"fatal","timestamp":"2026-12-04T22:43:59Z"}',
+            '{"level":"error","timestamp":"2026-12-04T20:01:00-03:00"}',
+            '{"level":"error","timestamp":"2026-12-04T23:10:01"}',
+            '{"level":"error","timestamp":"broken"}',
+            '{"level":"error","timestamp":"0001-01-01T00:00:00+01:00"}',
+            '{"level":"warning","timestamp":"2026-12-04T22:43:59Z"}',
+        ))
+        default = self.run_cli("-", data=data)
+        self.assertNotIn("Failures by UTC hour", default.stdout)
+        result = self.run_cli("-", "--timeline", data=data)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("| 2026-12-04T22:00Z | 2 |", result.stdout)
+        self.assertIn("| 2026-12-04T23:00Z | 1 |", result.stdout)
+        self.assertIn("| (missing or invalid timestamp) | 3 |", result.stdout)
+        combined = self.run_cli("-", "--timeline", "--min-level", "CRITICAL", data=data)
+        self.assertIn("| 2026-12-04T22:00Z | 1 |", combined.stdout)
+        self.assertIn("| (missing or invalid timestamp) | 0 |", combined.stdout)
+        self.assertNotIn("T23:00Z", combined.stdout)
+
     def test_create_file_and_escape_service(self):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "summary.md"

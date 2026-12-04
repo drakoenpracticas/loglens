@@ -1,5 +1,5 @@
-{"level":"INFO","service":"web","message":"Synthetic application started"}
-{"level":"WARN","service":"worker","message":"Synthetic task delayed"}
-{"level":"ERROR","service":"web","message":"Synthetic task failed"}
-{"level":"FATAL","service":"worker","message":"Synthetic worker stopped"}
-{"level":"DEBUG","service":"web","message":"Synthetic retry scheduled"}
+{"level":"INFO","service":"web","message":"Synthetic application started","timestamp":"2026-12-04T18:58:00Z"}
+{"level":"WARN","service":"worker","message":"Synthetic task delayed","timestamp":"2026-12-04T19:05:00Z"}
+{"level":"ERROR","service":"web","message":"Synthetic task failed","timestamp":"2026-12-04T20:15:00+01:00"}
+{"level":"FATAL","service":"worker","message":"Synthetic worker stopped","timestamp":"2026-12-04T19:48:00Z"}
+{"level":"DEBUG","service":"web","message":"Synthetic retry scheduled","timestamp":"2026-12-04T19:50:00Z"}
