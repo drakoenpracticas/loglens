@@ -58,6 +58,35 @@ class LogLensCliTests(unittest.TestCase):
         for label in ("| DEBUG |", "| UNKNOWN |", "| filtered |", "| unknown |"):
             self.assertNotIn(label, result.stdout)
 
+    def test_service_filter_combines_with_level_and_timeline(self):
+        result = self.run_cli(
+            ROOT / "examples" / "application.jsonl", "--service", " web ",
+            "--min-level", "WARNING", "--timeline",
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("- Valid records: 5", result.stdout)
+        self.assertIn("- Filtered records: 4", result.stdout)
+        self.assertIn("| web | 1 | 1 |", result.stdout)
+        self.assertIn("| 2026-12-04T19:00Z | 1 |", result.stdout)
+        self.assertNotIn("| worker |", result.stdout)
+
+    def test_service_filter_is_exact_and_strict_still_validates_input(self):
+        result = self.run_cli(
+            "-", "--service", "API", "--strict",
+            data='{"service":"api","level":"ERROR"}\ninvalid\n',
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("- Filtered records: 1", result.stdout)
+        self.assertIn("| (no records) | 0 | 0 |", result.stdout)
+
+    def test_service_filter_handles_missing_and_rejects_empty_argument(self):
+        result = self.run_cli("-", "--service", "(unspecified)", data='{}\n{"service":"api"}\n')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("| (unspecified) | 1 | 0 |", result.stdout)
+        invalid = self.run_cli("-", "--service", "  ", data="")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("service name must not be empty", invalid.stderr)
+
     def test_unknown_is_not_a_valid_filter_threshold(self):
         result = self.run_cli("-", "--min-level", "UNKNOWN", data="")
         self.assertEqual(result.returncode, 2)
