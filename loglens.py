@@ -26,6 +26,7 @@ class Summary:
     blank: int = 0
     excluded: int = 0
     minimum: str | None = None
+    selected_service: str | None = None
     timeline_enabled: bool = False
     timeline: Counter[str] = field(default_factory=Counter)
     undated_failures: int = 0
@@ -40,6 +41,13 @@ def parse_minimum(value: str) -> str:
     if level not in SEVERITY:
         raise argparse.ArgumentTypeError("choose a severity from TRACE to CRITICAL")
     return level
+
+
+def parse_service(value: str) -> str:
+    service = value.strip()
+    if not service:
+        raise argparse.ArgumentTypeError("service name must not be empty")
+    return service
 
 
 def utc_hour(timestamp: object) -> str | None:
@@ -57,8 +65,11 @@ def utc_hour(timestamp: object) -> str | None:
         return None
 
 
-def summarize(lines: Iterable[str], minimum: str | None = None, timeline: bool = False) -> Summary:
-    report = Summary(minimum=minimum, timeline_enabled=timeline)
+def summarize(
+    lines: Iterable[str], minimum: str | None = None, timeline: bool = False,
+    *, selected_service: str | None = None,
+) -> Summary:
+    report = Summary(minimum=minimum, selected_service=selected_service, timeline_enabled=timeline)
     for line in lines:
         if not line.strip():
             report.blank += 1
@@ -77,12 +88,14 @@ def summarize(lines: Iterable[str], minimum: str | None = None, timeline: bool =
         level = ALIASES.get(level, level)
         if level not in LEVELS:
             level = "UNKNOWN"
-        if minimum is not None and SEVERITY.get(level, -1) < SEVERITY[minimum]:
+        raw_service = event.get("service")
+        service = (raw_service.strip() if isinstance(raw_service, str) else "") or "(unspecified)"
+        if (
+            (minimum is not None and SEVERITY.get(level, -1) < SEVERITY[minimum])
+            or (selected_service is not None and service != selected_service)
+        ):
             report.excluded += 1
             continue
-        service = event.get("service")
-        service = service.strip() if isinstance(service, str) else ""
-        service = service or "(unspecified)"
         report.levels[level] += 1
         report.services[service] += 1
         if level in {"ERROR", "CRITICAL"}:
@@ -121,12 +134,14 @@ def render(report: Summary) -> str:
         "| --- | ---: |",
     ]
     shown_levels = LEVELS
+    filters = []
     if report.minimum is not None:
-        rows[5:5] = [
-            f"- Minimum level: {report.minimum}",
-            f"- Filtered records: {report.excluded}",
-        ]
+        filters.append(f"- Minimum level: {report.minimum}")
         shown_levels = LEVELS[SEVERITY[report.minimum]:-1]
+    if report.selected_service is not None:
+        filters.append(f"- Service filter: {safe_cell(report.selected_service)}")
+    if filters:
+        rows[5:5] = [*filters, f"- Filtered records: {report.excluded}"]
     rows.extend(f"| {level} | {report.levels[level]} |" for level in shown_levels)
     rows.extend([
         "", "## Services", "", "| Service | Events | Errors and critical events |",
@@ -156,11 +171,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict", action="store_true", help="write a report but exit 1 if any lines are invalid")
     parser.add_argument("--min-level", type=parse_minimum, metavar="LEVEL",
                         help="include only known levels at or above LEVEL")
+    parser.add_argument("--service", type=parse_service, metavar="NAME",
+                        help="include only the selected service (exact, case-sensitive match)")
     parser.add_argument("--timeline", action="store_true", help="group included errors and critical events by UTC hour")
     args = parser.parse_args(argv)
     try:
         if args.input == "-":
-            report = summarize(sys.stdin, minimum=args.min_level, timeline=args.timeline)
+            report = summarize(sys.stdin, minimum=args.min_level, timeline=args.timeline,
+                               selected_service=args.service)
         else:
             source = Path(args.input)
             if args.output is not None and (
@@ -169,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 parser.error("input and output must be different files")
             with source.open(encoding="utf-8-sig") as file:
-                report = summarize(file, minimum=args.min_level, timeline=args.timeline)
+                report = summarize(file, minimum=args.min_level, timeline=args.timeline,
+                               selected_service=args.service)
         markdown = render(report)
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
